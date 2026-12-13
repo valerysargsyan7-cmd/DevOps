@@ -1,0 +1,30 @@
+name: CI/CD
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+env:
+  IMAGE: myapp:${{ github.sha }}
+jobs:
+  build:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build -t "$IMAGE" .
+  test:
+    needs: build
+    runs-on: self-hosted
+    steps:
+      - run: docker run -d --name "test-$GITHUB_RUN_ID" "$IMAGE"
+      - run: sleep 3
+      - run: docker exec "test-$GITHUB_RUN_ID" wget -qO- http://127.0.0.1/ | grep -qi "<html"
+      - if: always()
+        run: docker rm -f "test-$GITHUB_RUN_ID"
+  deploy:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: self-hosted
+    steps:
+      - run: docker rm -f myapp || true
+      - run: docker run -d --name myapp --restart unless-stopped -p 8080:80 "$IMAGE"
